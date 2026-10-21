@@ -16,7 +16,9 @@ async function command(type, extra = {}) {
 }
 function render(data) {
   if (!data || data.error) throw new Error(data?.error || 'No status response.');
-  $('connection').textContent = data.hidden ? 'Connected · background tab' : 'Connected';
+  $('adapter').textContent = `${data.site || 'ChatGPT'} · Saved controls: ${data.configured?.join(', ') || 'built-in detection'}${data.picking ? ` · Selecting ${data.picking}: click it in the target tab` : ''}`;
+  $('connection').textContent = `${data.site || 'ChatGPT'} · ${data.hidden ? 'background' : 'connected'}`;
+  if (data.site === 'Codex web' && (!data.controls.editor || (data.configured?.length && data.configured.length < 3))) $('codex-setup').open = true;
   const names = { stopped: 'Stopped', generating: 'Response in progress', countdown: 'Continuing soon', sending: 'Entering message', confirming: 'Confirming send', waiting: 'Waiting for response', blocked: 'Needs attention' };
   $('phase').textContent = names[data.phase] || data.phase; $('detail').textContent = data.detail;
   $('count').textContent = `${data.sends} / ${data.limit}`;
@@ -66,3 +68,14 @@ $('stop').addEventListener('click', async () => { const target = selected; viewE
 $('dashboard').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard.html${selected === null ? '' : `?tab=${selected}`}`) }));
 chrome.storage.local.get(defaults).then(options => { savedTarget ??= options.lastTargetTabId; $('delay').value = options.delay; $('limit').value = options.limit; return refresh(); }).catch(error => notice(error.message));
 setInterval(poll, 1000);
+
+for (const kind of ['editor', 'send', 'stop']) $('pick-' + kind).addEventListener('click', async () => {
+  try {
+    render(await command('AUTOPILOT_PICK', { kind }));
+    notice('Click the requested control in your target tab. Escape cancels. Open the full status page if the popup closes.');
+  } catch (error) { notice(error.message); }
+});
+$('reset-controls').addEventListener('click', async () => {
+  try { render(await command('AUTOPILOT_RESET_CONTROLS')); notice('Custom controls reset for this site and app.'); }
+  catch (error) { notice(error.message); }
+});

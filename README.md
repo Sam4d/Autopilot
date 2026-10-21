@@ -1,6 +1,6 @@
 # Autopilot Continue · Edge extension
 
-Press **Start** to send `continue` in a selected ChatGPT conversation, then automatically continue after observed responses finish. The popup and full status page show a live countdown, confirmed sends, compatibility checks, and the last 40 status changes. No API key or server required.
+Press **Start** to send `continue` in a selected ChatGPT conversation or Codex web task, then automatically continue after observed responses finish. The popup and full status page show a live countdown, confirmed sends, compatibility checks, and the last 40 status changes. No API key or server required.
 
 ![Autopilot status dashboard](dist/dashboard.png)
 
@@ -24,6 +24,14 @@ Press **Start** to send `continue` in a selected ChatGPT conversation, then auto
 **Stop** cancels future sends in the selected tab. It does not stop a response or action already running on the website, and may leave an inserted but unsent `continue` draft. Use the site's Stop control for an active response. Closing the popup/dashboard does not stop a session. Reloading, closing, or navigating the conversation ends that session. Press Start again to begin a fresh counter. Sessions never resume automatically after reload or browser restart.
 
 Starting another tab does not stop the first: each tab has its own session and limit. Check the selected tab before pressing Stop. Keep one session active if you want a predictable overall cap.
+
+## Codex website in Edge
+
+Open an **existing task** at `chatgpt.com/codex`, then open the extension and select that tab. The badge should say **Codex web**. Built-in detection supports task follow-up forms with a single editor and submit control, plus recognized task Stop labels. Press Start to continue the task after the current run finishes.
+
+If its controls are not detected, expand **Configure Codex / custom controls** and select the actual message box, Send, and Stop controls on your page. The picker handles Codex layouts without relying on ChatGPT-specific element IDs. Selecting a control does not activate it. All three custom selections must be complete before Start. See [Codex setup instructions](docs/CODEX.md).
+
+Codex's task list/new-task overview is excluded from automation. Select the follow-up area of an existing task; this extension does not create new tasks for you.
 
 ## Use other tabs and windows
 
@@ -58,7 +66,7 @@ The dashboard identifies background operation and reports protection status. Sle
 
 ## Compatibility and boundaries
 
-Runs on `https://chatgpt.com/*` and legacy `https://chat.openai.com/*`. Codex web works only in views exposing supported composer, send, and stop controls. Codex CLI, IDE extension, desktop app, other domains, and arbitrary task overview pages are unsupported. Localized labels or page markup changes may require an adapter update.
+Runs on `https://chatgpt.com/*` and legacy `https://chat.openai.com/*`. Codex web has a task-form adapter and user-selected control mappings; it requires a follow-up editor, Send, and a detectable running/Stop control. Codex CLI, IDE extension, desktop app, other domains, and arbitrary task overview pages are unsupported. Localized labels or page markup changes may require an adapter update.
 
 The extension cannot judge whether an answer needs continuation or whether an agent task is complete. More messages may consume your usage allowance and continue agent actions. It never handles approval prompts for you. Keep normal approval settings enabled and supervise consequential work.
 

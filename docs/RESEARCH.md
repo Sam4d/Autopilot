@@ -1,6 +1,6 @@
 # Research and verification report
 
-Research date: 21 October 2026. Version: 1.2.0.
+Research date: 21 October 2026. Version: 1.3.0.
 
 ## Finding
 
@@ -26,7 +26,7 @@ Start schedules the first message after the chosen delay on an idle supported pa
 
 The dashboard polls status once a second. The content script checks the DOM every 500 ms, on relevant DOM mutations, and on browser-heartbeat messages, with a single in-flight tick. It tracks an operation generation so Stop invalidates an insertion awaiting Send. Navigation, manual typing, visible dialogs, nonempty drafts, and failed controls produce explicit reasons. The last 40 state transitions live only in memory. The status page is an observer; the conversation tab owns execution, so closing the dashboard does not end the session.
 
-The current selector adapter recognizes `#prompt-textarea`, the prompt-textarea test ID, send-button/stop-button test IDs, and selected English accessibility labels. Unknown controls yield a blocked/disconnected/waiting state. The extension cannot identify every inline approval, rate-limit, network, or task error; it never deliberately approves actions, and it may stop or wait when the UI cannot be interpreted. DOM observations are heuristics, not a product API.
+The ChatGPT selector adapter recognizes `#prompt-textarea`, the prompt-textarea test ID, send-button/stop-button test IDs, and selected English accessibility labels. Unknown controls yield a blocked/disconnected/waiting state. The extension cannot identify every inline approval, rate-limit, network, or task error; it never deliberately approves actions, and it may stop or wait when the UI cannot be interpreted. DOM observations are heuristics, not a product API.
 
 ## Background operation findings (version 1.2)
 
@@ -41,10 +41,19 @@ The contenteditable adapter focuses the editor **within its own document**, with
 
 A `MutationObserver` requests checks when relevant DOM controls change, independently of interval timing. Browser heartbeat messages request the same single-flight check. No audio, debugger attachment, broad host permissions, or artificial global power changes are used to evade lifecycle controls. Edge sleeping-tabs exceptions are an explicit user setting; automatic-discard protection alone is insufficient to guarantee the tab never sleeps. Browser closure, OS sleep, manual discard, site/UI changes, network failure, and policy-enforced suspension remain limitations.
 
+## Codex web adapter (version 1.3)
+
+The user confirmed the target is **Codex's website in Edge**, not the CLI or VS Code. The prior ChatGPT-only selector set was insufficient evidence of Codex support. Version 1.3 adds a task-specific adapter: on `/codex/task/<id>` and `/codex/tasks/<id>` it can use a unique form-based textarea/contenteditable and a unique submit control in the same form, plus recognized task Stop labels. These are conservative DOM heuristics validated with fixtures, not independently verified current Codex markup.
+
+A control picker addresses other task layouts without guessing task-creation or approval buttons. The user selects the real follow-up editor, Send, and Stop on the signed-in page. Pointer gestures are intercepted so choosing Send/Stop does not activate them; disabled Send buttons are selectable. Mappings are local, separated by site and app, and custom mode requires all three controls. Ambiguous/missing selected controls fail closed. Stop mappings also check the selected button label to avoid treating a changed button as the original Stop. Changes made in another tab pause an active session before switching mappings.
+
+The Codex task overview is deliberately excluded from submission. User-selected mappings may require re-selection after a Codex UI change, especially structural selectors where stable attributes are unavailable. Selecting controls is configuration, not a substitute for observing a real completion cycle; the one-send live test remains necessary.
+
 ## Automated validation
 
-`npm test` runs 20 tests: 15 browser tests in headless Chromium and 5 service-worker tests with simulated Chrome APIs:
+`npm test` runs 25 tests: 20 browser tests in headless Chromium and 5 service-worker tests with simulated Chrome APIs:
 
+- Five Codex-focused browser tests: task-form completion/follow-up repetition, overview exclusion, custom control selection without button activation, Escape/missing-control handling, and disabled Send selection/partial-setup rejection.
 - Disabled/idle behavior, first Start, no duplicate sends without a response cycle, and limit enforcement.
 - Start during generation and contenteditable submission.
 - Existing-draft preservation, manual typing, visible dialogs, and conversation navigation.
@@ -64,7 +73,7 @@ The UI integration test captures `dist/dashboard.png`. These are controlled fixt
 3. Choose a 3-second delay and limit 1; press Start. Verify exactly one `continue` appears in the conversation and the counter becomes 1/1.
 4. Restart during a response with a limit of 2. Verify it waits until the response finishes, then submits; stop before the next scheduled send.
 5. Type a draft while waiting and confirm automation pauses without replacing it.
-6. Reload/navigate and confirm the session is stopped. Test your actual Codex conversation view separately; an overview page may have no compatible composer.
+6. Reload/navigate and confirm the session is stopped. Test your actual Codex task separately, using the control picker if built-in checks fail; see [Codex setup](CODEX.md).
 7. Add the target sites to Edge's sleeping-tabs exceptions. Start with a limit of 2, switch to a different tab/window, type some unrelated text, and let a full response finish. Confirm only the original conversation received `continue`, and the other window kept its focus and text. Reopen the popup in that window and confirm the same target tab remains selected.
 8. Verify “Background protection active” during the session. Stop or reach the limit, then confirm the tab's original discard behavior is restored (Edge's internal `edge://discards` page may expose this, depending on version). Repeat with the dashboard closed. Expect delayed countdowns under throttling; do not use OS sleep as a background-operation test.
 

@@ -7,9 +7,108 @@
   const events = [];
   const visible = el => Boolean(el && el.getClientRects().length);
   const find = selector => [...document.querySelectorAll(selector)].find(visible);
-  const busy = () => Boolean(find('[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="Stop response"]'));
-  const editor = () => find('#prompt-textarea, textarea[data-testid="prompt-textarea"], [contenteditable="true"][data-testid="prompt-textarea"]');
-  const sendButton = () => find('button[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send message"]');
+  const isCodex = () => /^\/codex(?:\/|$)/.test(location.pathname);
+  const bindingKey = () => `${location.origin}/${isCodex() ? 'codex' : 'chatgpt'}`;
+  let bindings = {}, picking = null, pickerCleanup = null;
+  Promise.resolve(chrome.storage?.local?.get({ controlBindings: {} })).then(data => { bindings = data?.controlBindings || {}; }).catch(() => {});
+  chrome.storage?.onChanged?.addListener((changes, area) => {
+    if (area !== 'local' || !changes.controlBindings) return;
+    const before = JSON.stringify(binding());
+    bindings = changes.controlBindings.newValue || {};
+    if (running && before !== JSON.stringify(binding())) stop('Control mapping changed in another tab. Review controls and press Start again.');
+  });
+  const codexOverview = () => isCodex() && /^\/codex(?:\/tasks?)?\/?$/.test(location.pathname);
+  const binding = () => bindings[bindingKey()] || {};
+  function resolve(kind) {
+    const saved = binding()[kind];
+    if (!saved) return null;
+    try {
+      const matches = [...document.querySelectorAll(saved.selector)].filter(visible);
+      if (matches.length !== 1) return null;
+      const el = matches[0];
+      if (el.tagName !== saved.tag) return null;
+      // Do not mistake a toggled Send control for the previously selected Stop.
+      if (kind === 'stop' && el.textContent.trim() !== saved.label) return null;
+      return el;
+    } catch { return null; }
+  }
+  const codexTask = () => /^\/codex\/tasks?\/[^/]+/.test(location.pathname);
+  function codexEditor() {
+    if (!codexTask()) return null;
+    const candidates = [...document.querySelectorAll('form textarea, form [contenteditable="true"][role="textbox"]')].filter(visible);
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+  function codexSend() {
+    const form = editor()?.closest('form');
+    if (!form) return null;
+    const candidates = [...form.querySelectorAll('button[type="submit"], button[aria-label="Send"], button[aria-label="Send follow-up"]')].filter(visible);
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+  const busy = () => Boolean(binding().stop ? resolve('stop') : find('[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="Stop response"]') || (codexTask() && find('button[aria-label="Stop task"], button[aria-label="Stop"], button[aria-label="Stop execution"], button[aria-label="Interrupt"]')));
+  const editor = () => codexOverview() ? null : binding().editor ? resolve('editor') : (find('#prompt-textarea, textarea[data-testid="prompt-textarea"], [contenteditable="true"][data-testid="prompt-textarea"]') || codexEditor());
+  const sendButton = () => codexOverview() ? null : binding().send ? resolve('send') : (find('button[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send message"]') || (codexTask() ? codexSend() : null));
+  function selectorFor(el) {
+    for (const attr of ['id', 'data-testid', 'aria-label', 'title', 'name']) {
+      const value = el.getAttribute(attr);
+      if (!value) continue;
+      const selector = `${el.tagName.toLowerCase()}[${attr}="${CSS.escape(value)}"]`;
+      if (document.querySelectorAll(selector).length === 1) return selector;
+    }
+    const parts = [];
+    for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+      const siblings = [...node.parentElement.children].filter(item => item.tagName === node.tagName);
+      parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${siblings.indexOf(node) + 1})`);
+    }
+    return `html > ${parts.join(' > ')}`;
+  }
+  function cancelPicker() { pickerCleanup?.(); pickerCleanup = null; picking = null; }
+  function pick(kind) {
+    stop('Control setup started. Press Start after selecting your controls.');
+    cancelPicker(); picking = kind;
+    const banner = document.createElement('div');
+    banner.setAttribute('data-autopilot-picker', 'true');
+    banner.textContent = `Autopilot: click the ${kind === 'editor' ? 'Codex follow-up message box' : kind === 'send' ? 'follow-up Send button (not Create task)' : 'Stop/Cancel response button while Codex is running'}. Escape cancels.`;
+    Object.assign(banner.style, { position: 'fixed', top: '12px', left: '12px', right: '12px', zIndex: '2147483647', background: '#123323', color: '#b5f5cc', border: '2px solid #b5f5cc', borderRadius: '10px', padding: '18px', font: '15px system-ui', pointerEvents: 'none' });
+    document.documentElement.append(banner);
+    const suppress = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+    const escape = event => { if (event.key === 'Escape') { suppress(event); cancelPicker(); state('stopped', 'Control selection cancelled.'); } };
+    let picked = false;
+    const choose = async event => {
+      suppress(event);
+      if (picked) return;
+      const el = kind === 'editor' ? event.target.closest('textarea, [contenteditable="true"]') : event.target.closest('button, [role="button"]');
+      if (!el || !visible(el)) { banner.textContent = 'That is not a supported control. Try again, or press Escape.'; return; }
+      picked = true;
+      const saved = { selector: selectorFor(el), tag: el.tagName };
+      if (kind === 'stop') saved.label = el.textContent.trim();
+      const key = bindingKey();
+      const next = { ...bindings, [key]: { ...binding(), [kind]: saved } };
+      banner.remove(); picking = null;
+      try {
+        if (!chrome.storage?.local) throw Error('Storage unavailable');
+        await chrome.storage.local.set({ controlBindings: next });
+        bindings = next;
+        state('stopped', `${kind} control saved for ${isCodex() ? 'Codex' : 'ChatGPT'}. Select remaining controls, then Start.`);
+      } catch { state('stopped', 'Could not save control. Reload the extension and tab.'); }
+    };
+    // Select on pointerdown so disabled Send buttons can also be configured.
+    // Swallow the entire gesture; never let selecting a control activate it.
+    const down = event => { choose(event); };
+    const up = event => { suppress(event); if (picked) setTimeout(() => { if (pickerCleanup === cleanup) cancelPicker(); }, 0); };
+    const click = event => { suppress(event); if (picked) cancelPicker(); else { choose(event); setTimeout(() => { if (picked && pickerCleanup === cleanup) cancelPicker(); }, 0); } };
+    const cleanup = () => {
+      banner.remove();
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('click', click, true);
+      window.removeEventListener('keydown', escape, true);
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('click', click, true);
+    window.addEventListener('keydown', escape, true);
+    pickerCleanup = cleanup;
+  }
   const text = el => el instanceof HTMLTextAreaElement ? el.value : el.textContent;
   const editable = el => el && !el.disabled && !el.readOnly && el.getAttribute('aria-disabled') !== 'true' && (el instanceof HTMLTextAreaElement || el.isContentEditable);
   const dialog = () => find('[role="dialog"], [role="alertdialog"]');
@@ -35,18 +134,25 @@
   }
   function snapshot() {
     const el = editor(), send = sendButton();
-    return { running, phase, detail, sends, limit: options.limit, delay: options.delay, due, lastSend,
+    return { site: isCodex() ? 'Codex web' : 'ChatGPT', picking, configured: Object.keys(binding()), running, phase, detail, sends, limit: options.limit, delay: options.delay, due, lastSend,
       protection, hidden: document.hidden, updatedAt: Date.now(), controls: { editor: Boolean(el), editable: Boolean(editable(el)), send: Boolean(send), sendEnabled: Boolean(send && !send.disabled && send.getAttribute('aria-disabled') !== 'true'), busy: busy(), draft: Boolean(el && text(el).trim()), dialog: Boolean(dialog()) }, events };
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message?.type === 'AUTOPILOT_PICK' && ['editor', 'send', 'stop'].includes(message.kind)) { pick(message.kind); reply(snapshot()); return; }
+    if (message?.type === 'AUTOPILOT_RESET_CONTROLS') {
+      stop('Custom controls cleared. Built-in detection restored.'); cancelPicker(); delete bindings[bindingKey()];
+      Promise.resolve(chrome.storage?.local?.set({ controlBindings: bindings })).then(() => reply(snapshot()), () => reply({ error: 'Could not save reset. Reload and try again.' })); return true;
+    }
     if (message?.type === 'AUTOPILOT_WAKE') { runTick().then(() => reply(snapshot())); return true; }
     if (message?.type === 'AUTOPILOT_STATUS') reply(snapshot());
-    if (message?.type === 'AUTOPILOT_STOP') { stop(); reply(snapshot()); }
+    if (message?.type === 'AUTOPILOT_STOP') { cancelPicker(); stop(); reply(snapshot()); }
     if (message?.type === 'AUTOPILOT_START') {
       const delay = Number(message.options?.delay), limit = Number(message.options?.limit);
       if (!Number.isInteger(delay) || delay < 3 || delay > 300 || !Number.isInteger(limit) || limit < 1 || limit > 100) { reply({ error: 'Invalid settings.' }); return; }
       if (running) { reply(snapshot()); return; }
+      if (Object.keys(binding()).length && !['editor', 'send', 'stop'].every(kind => binding()[kind])) { reply({ error: 'Finish selecting message box, Send, and Stop, or reset custom controls first.' }); return; }
+      cancelPicker();
       options = { delay, limit }; epoch++; sends = 0; lastSend = null; submission = null;
       route = location.href; running = true; updateProtection(true); observedBusy = busy(); due = observedBusy ? 0 : Date.now() + delay * 1000;
       state(observedBusy ? 'generating' : 'countdown', observedBusy ? 'Response in progress. Waiting for it to finish.' : 'Start requested. First continue is scheduled.');
@@ -59,7 +165,7 @@
   document.addEventListener('input', input, true);
   document.addEventListener('keydown', input, true);
   async function tick() {
-    if (location.href !== route) { route = location.href; stop('Conversation changed. Press Start in the new conversation.'); }
+    if (location.href !== route) { route = location.href; cancelPicker(); stop('Conversation changed. Press Start in the new conversation.'); }
     if (!running) return;
     if (sends >= options.limit && !submission) { stop('Send limit reached. Press Start for a new session.'); return; }
     const el = editor();
@@ -76,7 +182,7 @@
     if (busy()) { observedBusy = true; due = 0; state('generating', 'Response in progress. Waiting for it to finish.'); return; }
     if (observedBusy) { observedBusy = false; due = Date.now() + options.delay * 1000; state('countdown', 'Response finished. Next continue is scheduled.'); }
     if (!due) { state('waiting', 'Waiting to observe a response. No repeat send without a response cycle.'); return; }
-    if (!editable(el)) { state('blocked', 'No supported editable composer found. Open the conversation; Codex task views may be unsupported.'); return; }
+    if (!editable(el)) { state('blocked', 'No supported editable composer found. For Codex, open the task follow-up view and use Configure controls below.'); return; }
     if (text(el).trim()) { stop('An existing draft needs your attention. Nothing was overwritten.'); return; }
     state('countdown', 'Next continue is scheduled.');
     if (Date.now() < due) return;

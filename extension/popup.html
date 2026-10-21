@@ -2,13 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autopilot Control Room</title><link rel="stylesheet" href="popup.css"></head>
 <body><main>
 <header><div class="brand">A / AUTOPILOT</div><span id="connection" class="badge">Connecting</span></header>
-<h1>Your next move,<br>on autopilot.</h1><p class="intro">Automatic continuation for your ChatGPT conversation.</p>
+<h1>Your next move,<br>on autopilot.</h1><p class="intro">Automatic continuation for ChatGPT and Codex web tasks.</p>
 <label for="tab">Conversation tab</label><div class="tab-row"><select id="tab" aria-label="Conversation tab"></select><button id="refresh" class="secondary" title="Refresh tab list">Refresh</button></div>
 <section class="status-card" aria-live="polite"><div class="eyebrow">SESSION STATUS</div><h2 id="phase">Not connected</h2><p id="detail">Open a ChatGPT conversation and refresh the tab list.</p><div class="metrics"><div><strong id="count">0 / 10</strong><span>Confirmed sends</span></div><div><strong id="countdown">—</strong><span>Next send</span></div></div></section>
 <div class="settings"><label>Delay · seconds<input id="delay" type="number" min="3" max="300" value="5"></label><label>Send limit<input id="limit" type="number" min="1" max="100" value="10"></label></div>
 <div class="actions"><button id="start">▶ Start</button><button id="stop" class="secondary">■ Stop</button></div>
 <p id="notice" role="status"></p><p class="hint">Start schedules the first “continue” or waits for the current response. Switch tabs or windows freely: this session stays on the selected tab. Keep Edge open and your computer awake. Reloading or navigating stops it.</p>
 <details open><summary>Compatibility checks</summary><ul id="checks"></ul></details>
+<details id="codex-setup"><summary>Configure Codex / custom controls</summary>
+<p class="hint">Open an existing Codex task's follow-up view. Pick its message box, Send, and (while a response runs) Stop controls. Selection does not click the page's button. Avoid the new-task composer.</p>
+<div class="actions"><button id="pick-editor" class="secondary">Pick message box</button><button id="pick-send" class="secondary">Pick Send</button><button id="pick-stop" class="secondary">Pick Stop</button></div>
+<p id="adapter" class="hint"></p><button id="reset-controls" class="link">Reset selected controls</button></details>
 <details><summary>Activity history</summary><ol id="history"></ol></details>
 <footer><button id="dashboard" class="link">Open full status page ↗</button><span>Local only · No API key</span></footer>
 </main><script src="popup.js"></script></body></html>
