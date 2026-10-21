@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Autopilot Continue</title><link rel="stylesheet" href="popup.css"></head>
+<body><h1>Autopilot Continue</h1>
+<p>Sends <strong>continue</strong> after a response finishes. Applies to open ChatGPT and Codex web tabs.</p>
+<label><input id="enabled" type="checkbox"> Enable automatic continuation</label>
+<label>Delay (seconds)<input id="delay" type="number" min="3" max="300" value="5"></label>
+<label>Maximum sends per tab session<input id="limit" type="number" min="1" max="100" value="10"></label>
+<p>Turn off before leaving a task unattended. Each continuation may consume usage or run more agent actions.</p>
+<button id="save">Save</button><p id="status" role="status"></p>
+<script src="popup.js"></script></body></html>

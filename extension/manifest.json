@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Autopilot Continue",
+  "version": "1.0.0",
+  "description": "Optionally send continue after an observed ChatGPT or Codex response finishes.",
+  "permissions": ["storage"],
+  "action": { "default_popup": "popup.html", "default_title": "Autopilot Continue" },
+  "content_scripts": [{
+    "matches": ["https://chatgpt.com/*", "https://chat.openai.com/*"],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }]
+}

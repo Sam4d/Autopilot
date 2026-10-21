@@ -1,0 +1,2 @@
+body { width: 300px; padding: 16px; font: 14px/1.5 system-ui; color: #172b2b; background: #f4f8f7; }
+h1 { font-size: 20px; } label { display: block; margin: 16px 0; } input[type=number] { display: block; width: 90%; padding: 7px; } button { background: #087f6d; color: white; border: 0; border-radius: 6px; padding: 10px 24px; cursor: pointer; }
