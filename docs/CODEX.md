@@ -10,7 +10,7 @@ This extension targets the **web task interface** at `https://chatgpt.com/codex`
 4. Look at Compatibility checks. When a supported editor is found, try a delay of 3 seconds and a limit of 1.
 5. Press Start. If a recognized task Stop control is present, it waits for the run to finish; otherwise it schedules the first `continue`.
 
-Built-in detection recognizes task routes with a single form-based editor and a unique submit button, plus selected English Stop labels. Different Codex layouts can need the picker below. These heuristics have fixture tests, but have not been verified against a signed-in live Codex account here.
+Built-in detection recognizes task routes with a single visible editable textarea or contenteditable root and a unique local Send control (a form is optional), plus selected English Stop labels. Different Codex layouts can need the picker below. These heuristics have fixture tests, but have not been verified against a signed-in live Codex account here.
 
 ## Configure your actual Codex controls
 
@@ -28,7 +28,10 @@ Escape cancels selection. Selecting any control stops that tab's existing automa
 
 ## If it waits or stops
 
-- **No supported composer:** open the actual task follow-up view or select its controls.
+- **Missing composer on an older build:** install 1.3.1 or newer, reload both the extension and the Codex tab, and check the version under Diagnostics. The older adapter missed editors outside forms.
+- **Saved message-box selection no longer matches:** Reset selected controls, then let automatic detection run or select the new editor. Saved selectors are intentionally not redirected to a different element.
+- **Multiple possible editors:** use Pick message box to choose the follow-up editor explicitly.
+- **No visible message box:** open the actual task follow-up view. Embedded/closed-shadow editors may need additional support. Copy Diagnostics if it persists; that report excludes conversation text and task URLs.
 - **Incomplete setup:** select all three controls or reset custom mode.
 - **Waiting for response:** no complete running-to-idle cycle has been observed. It will not repeatedly submit blind follow-ups.
 - **Send unavailable / draft present:** review any unsent text before restarting. It does not overwrite your draft.

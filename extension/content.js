@@ -32,20 +32,44 @@
       return el;
     } catch { return null; }
   }
+  const editorSelector = 'textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]';
+  const isEditor = el => Boolean(el && (el instanceof HTMLTextAreaElement || el.isContentEditable));
+  function normalizeEditor(el) {
+    if (!el) return null;
+    if (isEditor(el)) return el;
+    const nested = [...el.querySelectorAll(editorSelector)].filter(item => visible(item) && isEditor(item));
+    return nested.length === 1 ? nested[0] : null;
+  }
+  function editorCandidates() {
+    return [...document.querySelectorAll(editorSelector)].filter(el => visible(el) && isEditor(el) && !el.closest('[role="dialog"], [role="alertdialog"]') && !el.parentElement?.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'));
+  }
   const codexTask = () => /^\/codex\/tasks?\/[^/]+/.test(location.pathname);
   function codexEditor() {
     if (!codexTask()) return null;
-    const candidates = [...document.querySelectorAll('form textarea, form [contenteditable="true"][role="textbox"]')].filter(visible);
+    const candidates = editorCandidates().filter(el => !el.disabled && !el.readOnly && el.getAttribute('aria-disabled') !== 'true');
     return candidates.length === 1 ? candidates[0] : null;
   }
   function codexSend() {
-    const form = editor()?.closest('form');
-    if (!form) return null;
-    const candidates = [...form.querySelectorAll('button[type="submit"], button[aria-label="Send"], button[aria-label="Send follow-up"]')].filter(visible);
-    return candidates.length === 1 ? candidates[0] : null;
+    const el = editor();
+    if (!el) return null;
+    const form = el.closest('form');
+    // Codex rich editors can live in a div-based composer, without a form.
+    // Search the smallest local composer first, never the page-wide toolbar.
+    for (let scope = el.parentElement, depth = 0; scope && depth < 5; scope = scope.parentElement, depth++) {
+      if (scope === document.body || scope === document.documentElement || scope.tagName === 'MAIN') break;
+      if (editorCandidates().filter(candidate => scope.contains(candidate)).length !== 1) break;
+      const candidates = [...scope.querySelectorAll('button, [role="button"]')].filter(button => {
+        if (!visible(button)) return false;
+        const label = button.getAttribute('aria-label') || button.getAttribute('title') || button.textContent.trim();
+        return /^(?:send(?: (?:message|prompt|follow[ -]?up))?|submit(?: message)?)$/i.test(label) || button.getAttribute('data-testid') === 'send-button' || (scope === form && button.getAttribute('type') === 'submit');
+      });
+      if (candidates.length === 1) return candidates[0];
+      if (candidates.length > 1 || scope === form) return null;
+    }
+    return null;
   }
   const busy = () => Boolean(binding().stop ? resolve('stop') : find('[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"], button[aria-label="Stop response"]') || (codexTask() && find('button[aria-label="Stop task"], button[aria-label="Stop"], button[aria-label="Stop execution"], button[aria-label="Interrupt"]')));
-  const editor = () => codexOverview() ? null : binding().editor ? resolve('editor') : (find('#prompt-textarea, textarea[data-testid="prompt-textarea"], [contenteditable="true"][data-testid="prompt-textarea"]') || codexEditor());
+  const editor = () => codexOverview() ? null : binding().editor ? normalizeEditor(resolve('editor')) : (normalizeEditor(find('#prompt-textarea, [data-testid="prompt-textarea"]')) || codexEditor());
   const sendButton = () => codexOverview() ? null : binding().send ? resolve('send') : (find('button[data-testid="send-button"], button[aria-label="Send prompt"], button[aria-label="Send message"]') || (codexTask() ? codexSend() : null));
   function selectorFor(el) {
     for (const attr of ['id', 'data-testid', 'aria-label', 'title', 'name']) {
@@ -76,7 +100,7 @@
     const choose = async event => {
       suppress(event);
       if (picked) return;
-      const el = kind === 'editor' ? event.target.closest('textarea, [contenteditable="true"]') : event.target.closest('button, [role="button"]');
+      const el = kind === 'editor' ? normalizeEditor(event.target.closest(editorSelector)) || normalizeEditor(event.target) : event.target.closest('button, [role="button"]');
       if (!el || !visible(el)) { banner.textContent = 'That is not a supported control. Try again, or press Escape.'; return; }
       picked = true;
       const saved = { selector: selectorFor(el), tag: el.tagName };
@@ -132,9 +156,20 @@
     state('stopped', message);
     updateProtection(false);
   }
+  function composerDiagnosis() {
+    if (codexOverview()) return 'This is the Codex overview. Open an existing task, not the new-task composer.';
+    const el = editor();
+    if (el) return editable(el) ? 'Editor detected.' : 'The editor is present but disabled or read-only. Wait for the task to become editable.';
+    if (binding().editor) return 'The saved message-box selection no longer matches. Reset selected controls and pick the editor again.';
+    const candidates = editorCandidates();
+    if (candidates.length > 1) return `Found ${candidates.length} possible editors. Use Pick message box to select the task follow-up editor.`;
+    if (candidates.length && candidates.every(item => item.disabled || item.readOnly || item.getAttribute('aria-disabled') === 'true')) return 'The editor is present but disabled or read-only. Wait for the task to become editable.';
+    if (candidates.length && isCodex() && !codexTask()) return 'An editor is visible on an unrecognized Codex route. Use Configure controls to select the task follow-up controls.';
+    return 'No visible editable message box detected. Open the task conversation, then use Pick message box. Embedded or closed-shadow editors require additional support.';
+  }
   function snapshot() {
     const el = editor(), send = sendButton();
-    return { site: isCodex() ? 'Codex web' : 'ChatGPT', picking, configured: Object.keys(binding()), running, phase, detail, sends, limit: options.limit, delay: options.delay, due, lastSend,
+    return { version: '1.3.1', composerDiagnosis: composerDiagnosis(), diagnostics: { version: '1.3.1', codex: isCodex(), taskRoute: codexTask(), overview: codexOverview(), visibleEditors: editorCandidates().length, customEditor: Boolean(binding().editor), frames: document.querySelectorAll('iframe').length }, site: isCodex() ? 'Codex web' : 'ChatGPT', picking, configured: Object.keys(binding()), running, phase, detail, sends, limit: options.limit, delay: options.delay, due, lastSend,
       protection, hidden: document.hidden, updatedAt: Date.now(), controls: { editor: Boolean(el), editable: Boolean(editable(el)), send: Boolean(send), sendEnabled: Boolean(send && !send.disabled && send.getAttribute('aria-disabled') !== 'true'), busy: busy(), draft: Boolean(el && text(el).trim()), dialog: Boolean(dialog()) }, events };
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -182,7 +217,7 @@
     if (busy()) { observedBusy = true; due = 0; state('generating', 'Response in progress. Waiting for it to finish.'); return; }
     if (observedBusy) { observedBusy = false; due = Date.now() + options.delay * 1000; state('countdown', 'Response finished. Next continue is scheduled.'); }
     if (!due) { state('waiting', 'Waiting to observe a response. No repeat send without a response cycle.'); return; }
-    if (!editable(el)) { state('blocked', 'No supported editable composer found. For Codex, open the task follow-up view and use Configure controls below.'); return; }
+    if (!editable(el)) { state('blocked', composerDiagnosis()); return; }
     if (text(el).trim()) { stop('An existing draft needs your attention. Nothing was overwritten.'); return; }
     state('countdown', 'Next continue is scheduled.');
     if (Date.now() < due) return;

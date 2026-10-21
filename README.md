@@ -27,7 +27,7 @@ Starting another tab does not stop the first: each tab has its own session and l
 
 ## Codex website in Edge
 
-Open an **existing task** at `chatgpt.com/codex`, then open the extension and select that tab. The badge should say **Codex web**. Built-in detection supports task follow-up forms with a single editor and submit control, plus recognized task Stop labels. Press Start to continue the task after the current run finishes.
+Open an **existing task** at `chatgpt.com/codex`, then open the extension and select that tab. The badge should say **Codex web**. Built-in detection supports task follow-up composers with a single editor and a local Send control, plus recognized task Stop labels. Press Start to continue the task after the current run finishes.
 
 If its controls are not detected, expand **Configure Codex / custom controls** and select the actual message box, Send, and Stop controls on your page. The picker handles Codex layouts without relying on ChatGPT-specific element IDs. Selecting a control does not activate it. All three custom selections must be complete before Start. See [Codex setup instructions](docs/CODEX.md).
 
@@ -47,6 +47,12 @@ For background reliability, version 1.2 adds:
 **Edge setup:** open `edge://settings/system` and find the sleeping-tabs / “Never put these sites to sleep” settings (wording varies by Edge version). Add `chatgpt.com`, and `chat.openai.com` if you use it, as exceptions. Discard protection reduces automatic memory eviction; it is not a guarantee against Edge sleeping/freezing or administrator policies. The extension does not silently change global power settings.
 
 Keep Edge running, the target tab open, your computer awake, and your account connected. This does not run while the browser is closed or the computer sleeps. Background countdowns are estimates. After updating, reload the extension and conversation tab; if Edge requests the new alarms permission, allow it to enable the heartbeat.
+
+## Composer detection fixes in 1.3.1
+
+Codex editors no longer need an HTML form or a `role="textbox"` attribute. Detection supports div-based rich editors, empty/plaintext-only contenteditable attributes, and prompt wrappers with a nested editor.
+
+If you previously saved controls and still get an editor warning, use **Reset selected controls**, then try detection again or reselect the current controls. A stale mapping intentionally does not redirect automation to another editor. The **Diagnostics** section shows the loaded extension version and explains whether the editor is absent, read-only, ambiguous, or no longer matches a saved selection. **Copy diagnostics** copies technical flags only, without task URLs or conversation text.
 
 ## Status and troubleshooting
 

@@ -1,6 +1,6 @@
 # Research and verification report
 
-Research date: 21 October 2026. Version: 1.3.0.
+Research date: 21 October 2026. Version: 1.3.1.
 
 ## Finding
 
@@ -43,17 +43,25 @@ A `MutationObserver` requests checks when relevant DOM controls change, independ
 
 ## Codex web adapter (version 1.3)
 
-The user confirmed the target is **Codex's website in Edge**, not the CLI or VS Code. The prior ChatGPT-only selector set was insufficient evidence of Codex support. Version 1.3 adds a task-specific adapter: on `/codex/task/<id>` and `/codex/tasks/<id>` it can use a unique form-based textarea/contenteditable and a unique submit control in the same form, plus recognized task Stop labels. These are conservative DOM heuristics validated with fixtures, not independently verified current Codex markup.
+The user confirmed the target is **Codex's website in Edge**, not the CLI or VS Code. The prior ChatGPT-only selector set was insufficient evidence of Codex support. Version 1.3 adds a task-specific adapter: on `/codex/task/<id>` and `/codex/tasks/<id>` it can use a unique textarea/contenteditable, with or without a form, and a uniquely identified local Send control, plus recognized task Stop labels. These are conservative DOM heuristics validated with fixtures, not independently verified current Codex markup.
 
 A control picker addresses other task layouts without guessing task-creation or approval buttons. The user selects the real follow-up editor, Send, and Stop on the signed-in page. Pointer gestures are intercepted so choosing Send/Stop does not activate them; disabled Send buttons are selectable. Mappings are local, separated by site and app, and custom mode requires all three controls. Ambiguous/missing selected controls fail closed. Stop mappings also check the selected button label to avoid treating a changed button as the original Stop. Changes made in another tab pause an active session before switching mappings.
 
 The Codex task overview is deliberately excluded from submission. User-selected mappings may require re-selection after a Codex UI change, especially structural selectors where stable attributes are unavailable. Selecting controls is configuration, not a substitute for observing a real completion cycle; the one-send live test remains necessary.
 
+## Composer detection correction (version 1.3.1)
+
+A user reported the generic “No supported editable composer” state on Codex. Inspection established a concrete implementation limitation: automatic detection required a form and a role-bearing contenteditable, which excluded div-based rich editors. This does not prove the exact DOM of the user's page, which was not available.
+
+The correction accepts visible unique editable roots without requiring a form or textbox role, handles `contenteditable=""` and `plaintext-only`, and resolves a prompt container to its actual nested editor. Send discovery starts at the editor's local container and stops before page-wide toolbar scopes; ambiguous editors/buttons are not selected automatically. Stale custom mappings still fail closed and explicitly request reset/reselection rather than silently targeting a different editor.
+
+The UI now includes the extension build version and copyable diagnostic data: route category booleans, editor/frame counts, selected control kinds, control availability, and the composer diagnosis. It includes no task URLs, selectors, conversation text, or credentials. Additional regression fixtures cover no-form rich editors, plaintext-only and empty contenteditable attributes, prompt wrappers, and ambiguity. A signed-in live-page check remains outstanding.
+
 ## Automated validation
 
-`npm test` runs 25 tests: 20 browser tests in headless Chromium and 5 service-worker tests with simulated Chrome APIs:
+`npm test` runs 30 tests: 25 browser tests in headless Chromium and 5 service-worker tests with simulated Chrome APIs:
 
-- Five Codex-focused browser tests: task-form completion/follow-up repetition, overview exclusion, custom control selection without button activation, Escape/missing-control handling, and disabled Send selection/partial-setup rejection.
+- Ten Codex-focused browser tests (including the five composer regressions above): task-form completion/follow-up repetition, overview exclusion, custom control selection without button activation, Escape/missing-control handling, and disabled Send selection/partial-setup rejection.
 - Disabled/idle behavior, first Start, no duplicate sends without a response cycle, and limit enforcement.
 - Start during generation and contenteditable submission.
 - Existing-draft preservation, manual typing, visible dialogs, and conversation navigation.

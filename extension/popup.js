@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const defaults = { delay: 5, limit: 10, lastTargetTabId: null };
 let savedTarget = Number(new URLSearchParams(location.search).get('tab')) || null;
 let selected = null, requesting = false, viewEpoch = 0;
+let latestDiagnostics = {};
 if (location.pathname.endsWith('/popup.html')) document.body.classList.add('popup');
 else $('dashboard').hidden = true;
 function notice(text) { $('notice').textContent = text; }
@@ -16,6 +17,9 @@ async function command(type, extra = {}) {
 }
 function render(data) {
   if (!data || data.error) throw new Error(data?.error || 'No status response.');
+  latestDiagnostics = { ...data.diagnostics, site: data.site, phase: data.phase, composerDiagnosis: data.composerDiagnosis, controls: data.controls, configured: data.configured };
+  $('diagnostics').textContent = JSON.stringify(latestDiagnostics, null, 2);
+  $('build').textContent = `v${data.version || 'unknown'}`;
   $('adapter').textContent = `${data.site || 'ChatGPT'} · Saved controls: ${data.configured?.join(', ') || 'built-in detection'}${data.picking ? ` · Selecting ${data.picking}: click it in the target tab` : ''}`;
   $('connection').textContent = `${data.site || 'ChatGPT'} · ${data.hidden ? 'background' : 'connected'}`;
   if (data.site === 'Codex web' && (!data.controls.editor || (data.configured?.length && data.configured.length < 3))) $('codex-setup').open = true;
@@ -78,4 +82,9 @@ for (const kind of ['editor', 'send', 'stop']) $('pick-' + kind).addEventListene
 $('reset-controls').addEventListener('click', async () => {
   try { render(await command('AUTOPILOT_RESET_CONTROLS')); notice('Custom controls reset for this site and app.'); }
   catch (error) { notice(error.message); }
+});
+
+$('copy-diagnostics').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(JSON.stringify(latestDiagnostics, null, 2)); notice('Diagnostics copied. No conversation text or task URLs included.'); }
+  catch { notice('Select and copy the diagnostic text below manually.'); }
 });

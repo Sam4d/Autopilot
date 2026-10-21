@@ -74,3 +74,26 @@ test('disabled Codex Send can be selected and partial setup cannot start', async
   const result = await page.evaluate(() => command('START'));
   assert.match(result.error, /Finish selecting/); assert.deepEqual(await page.evaluate(() => sent), []);
 });
+for (const mode of ['rich-without-form', 'plaintext-only', 'empty-contenteditable', 'prompt-wrapper']) {
+  test(`Codex detects ${mode} composer and submits locally scoped Send`, async t => {
+    const page = await fixture(t, true);
+    await page.evaluate(mode => {
+      const el = document.querySelector('#custom-editor'); el.removeAttribute('id'); el.removeAttribute('role');
+      if (mode === 'plaintext-only') el.setAttribute('contenteditable', 'plaintext-only');
+      if (mode === 'empty-contenteditable') el.setAttribute('contenteditable', '');
+      if (mode === 'prompt-wrapper') { const wrapper = document.createElement('div'); wrapper.id = 'prompt-textarea'; el.replaceWith(wrapper); wrapper.append(el); }
+      document.querySelector('#custom-send').textContent = 'Send follow-up';
+      document.querySelector('#custom-stop').remove();
+    }, mode);
+    assert.equal((await status(page)).controls.editable, true);
+    await page.evaluate(() => command('START')); await page.clock.runFor(4500);
+    assert.deepEqual(await page.evaluate(() => sent), ['continue']);
+  });
+}
+test('Codex reports ambiguity rather than guessing between multiple editors', async t => {
+  const page = await fixture(t, true); await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<textarea></textarea>'));
+  await page.evaluate(() => command('START')); await page.clock.runFor(4500);
+  assert.equal((await status(page)).controls.editor, false);
+  assert.match((await status(page)).detail, /2 possible editors/);
+  assert.deepEqual(await page.evaluate(() => sent), []);
+});
