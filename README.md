@@ -1,31 +1,59 @@
-# Autopilot Continue for Microsoft Edge
+# Autopilot Continue · Edge extension
 
-An unpacked Manifest V3 extension that types and submits `continue` after it observes ChatGPT or Codex web finish a response. Disabled by default. No API key, server, or paid extension service is required. Your normal ChatGPT/Codex usage limits still apply.
+Press **Start** to send `continue` in a selected ChatGPT conversation, then automatically continue after observed responses finish. The popup and full status page show a live countdown, confirmed sends, compatibility checks, and the last 40 status changes. No API key or server required.
 
-## Install in Edge
+![Autopilot status dashboard](dist/dashboard.png)
 
-1. [Download the extension ZIP](https://github.com/Sam4d/Autopilot/raw/refs/heads/main/dist/autopilot-continue.zip) and extract it, or clone this repository.
+## Install or update
+
+1. [Download the extension ZIP](https://github.com/Sam4d/Autopilot/raw/refs/heads/main/dist/autopilot-continue.zip) and extract it.
 2. Open `edge://extensions` and enable **Developer mode**.
-3. Click **Load unpacked**. Select the extracted folder containing `manifest.json` (or the repository's `extension` folder).
-4. Reload any existing ChatGPT/Codex web tabs.
-5. Pin **Autopilot Continue**, open its popup, enable it, choose a delay and send limit, and click **Save**.
-6. Send your first prompt manually. Keep the tab open. After an observed response finishes, the extension waits, enters `continue`, and clicks Send.
+3. Choose **Load unpacked** and select the extracted folder containing `manifest.json` (or this repository's `extension` folder).
+4. For an update, replace the existing extension files and click **Reload** on its card. Remove the old copy if installing into a new folder, to avoid two copies running.
+5. Reload your ChatGPT/Codex web tab, then pin and open **Autopilot Continue**.
 
-To stop, disable it in the popup and save, or disable/remove it in Edge. Reloading a tab resets its send count. Enabling it on an already idle page does not send anything; start a response first. Settings apply to all matching tabs, but each tab has its own counter. Use one active conversation if you want a predictable overall limit.
+## Start and check a session
 
-## Behavior and limits
+1. Open the conversation you want to continue. On a new conversation, write your initial task manually first: this extension always sends the fixed message `continue`.
+2. Open the extension popup or its **Open full status page** button. Select your conversation tab. Click **Refresh** if you opened a new tab.
+3. Choose the delay and send limit. For your first live check, use **3 seconds** and **1 send**.
+4. Press **Start**. If a response is already generating, it waits. Otherwise, it schedules the first `continue` immediately after your chosen delay.
+5. Watch the status: **Continuing soon → Entering message → Confirming send → Response in progress**. “Confirmed sends” increments when the composer clears or a stop control appears. This confirms submission behavior, not that the server successfully completed a task.
+6. After subsequent responses finish, it schedules another `continue`, up to the limit. If no response cycle is detected, it waits instead of repeatedly sending.
 
-- Default: disabled, 5-second delay, maximum 10 automatic sends per tab page session. Limits can be set from 1–100; delay from 3–300 seconds.
-- Observes visible stop controls, then waits for them to disappear. Does not decide whether the response actually needs continuation: it can keep asking after a complete answer until the limit.
-- Never overwrites a nonempty composer. Typing while waiting cancels that scheduled send. Visible dialogs block submission; the extension does not click approval controls.
-- If the editor accepts the text but no usable Send button appears, `continue` may remain as an unsent draft. Review it manually.
-- Supports `chatgpt.com` (including `/codex` when its controls match) and legacy `chat.openai.com`. Does not support the Codex CLI, IDE extension, desktop app, other domains, or all Codex task views.
-- ChatGPT/Codex can change their page markup or localize labels. Unknown controls cause the extension to do nothing. Background-tab throttling can delay detection; a response completed before detection is intentionally ignored.
-- Automatically sending `continue` may consume credits or let an agent take further actions. Keep normal product approval settings enabled and supervise consequential tasks.
+**Stop** cancels future sends in the selected tab. It does not stop a response or action already running on the website, and may leave an inserted but unsent `continue` draft. Use the site's Stop control for an active response. Closing the popup/dashboard does not stop a session. Reloading, closing, or navigating the conversation ends that session. Press Start again to begin a fresh counter. Sessions never resume automatically after reload or browser restart.
 
-## Development and tests
+Starting another tab does not stop the first: each tab has its own session and limit. Check the selected tab before pressing Stop. Keep one session active if you want a predictable overall cap.
 
-Requires Node.js 20+, npm, Python 3 (ZIP packaging), and Chromium for browser tests.
+## Status and troubleshooting
+
+| Status | Meaning / next step |
+| --- | --- |
+| Stopped | Press Start; read the reason if it stopped automatically. |
+| Continuing soon | Countdown before the next message. |
+| Response in progress | A supported visible stop control is present. |
+| Waiting for response | Submission was observed, but no complete response cycle has been detected yet. |
+| Confirming send | Send was clicked; waiting up to 5 seconds for the page to react. |
+| Needs attention | Supported editable composer is missing. Open the conversation, not a task overview. Stop if this view is unsupported. |
+| Not connected | Reload the conversation after installing/updating and click Refresh. Check extension site access permissions. |
+
+Typing pauses the session. Existing drafts and visible dialogs stop it without overwriting drafts or clicking approval controls. Unavailable Send controls and unconfirmed sends stop the session with a specific reason. If text remains, review it before restarting. The activity history contains only status messages, never your conversation text.
+
+Background tabs can throttle timers, and sleeping/discarded tabs cannot run normally. A background warning appears in the dashboard; countdowns are estimates, not timing guarantees. Keep the conversation visible for the best reliability. The extension does not change your browser's power settings.
+
+## Compatibility and boundaries
+
+Runs on `https://chatgpt.com/*` and legacy `https://chat.openai.com/*`. Codex web works only in views exposing supported composer, send, and stop controls. Codex CLI, IDE extension, desktop app, other domains, and arbitrary task overview pages are unsupported. Localized labels or page markup changes may require an adapter update.
+
+The extension cannot judge whether an answer needs continuation or whether an agent task is complete. More messages may consume your usage allowance and continue agent actions. It never handles approval prompts for you. Keep normal approval settings enabled and supervise consequential work.
+
+## Verification and research
+
+See [the research and verification report](docs/RESEARCH.md) for sources, design decisions, verified test scenarios, and limits. Automated tests use real Chromium with controlled DOM fixtures and simulated extension APIs. A signed-in ChatGPT/Codex session and a real Edge installation have **not** been verified in this environment. Follow the one-send live check above before longer sessions.
+
+## Development
+
+Requires Node.js 20+, npm, Python 3, and Chromium.
 
 ```sh
 npm ci --cache /tmp/autopilot-npm-cache
@@ -33,8 +61,6 @@ npm test
 npm run package
 ```
 
-Tests use `/usr/bin/chromium`; set `CHROMIUM_PATH` for another Chromium installation. They exercise completion detection, textarea and contenteditable submission, idle behavior, opt-out, draft preservation, dialogs, and the repeat limit against a simulated page in a real browser. They do not validate a signed-in live ChatGPT/Codex session. After installing in Edge, manually verify one response with a limit of 1 before longer use.
+Set `CHROMIUM_PATH` if Chromium is not `/usr/bin/chromium`. No bundling step: reload the extension and conversation after source changes. `npm test` also generates `dist/dashboard.png`; `npm run package` creates `dist/autopilot-continue.zip` with the UI, source, and documentation. When shipping a change, regenerate both artifacts.
 
-`dist/autopilot-continue.zip` contains the extension plus documentation. No bundling step is needed. After editing source, click **Reload** on the extension card and reload the target tab.
-
-See [privacy](docs/PRIVACY.md). This project is not affiliated with OpenAI or Microsoft. Edge Add-ons store publication and signing are separate steps; this repository provides an unpacked extension.
+[Privacy policy](docs/PRIVACY.md). Not affiliated with OpenAI or Microsoft. Edge Add-ons store publication/signing is separate; this is an unpacked extension.
