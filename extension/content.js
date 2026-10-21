@@ -3,6 +3,7 @@
   let options = { ...defaults }, running = false, phase = 'stopped', detail = 'Press Start in the extension.';
   let observedBusy = false, due = 0, sends = 0, route = location.href, epoch = 0, inserting = false;
   let submission = null, lastSend = null;
+  let protection = { state: 'inactive', detail: 'Background protection activates with Start.' };
   const events = [];
   const visible = el => Boolean(el && el.getClientRects().length);
   const find = selector => [...document.querySelectorAll(selector)].find(visible);
@@ -19,17 +20,27 @@
     }
     phase = next; detail = message;
   }
+  function updateProtection(enable) {
+    const token = epoch;
+    protection = { state: enable ? 'requesting' : 'releasing', detail: enable ? 'Requesting background protection.' : 'Restoring tab setting.' };
+    Promise.resolve().then(() => chrome.runtime.sendMessage({ type: enable ? 'AUTOPILOT_PROTECT' : 'AUTOPILOT_RELEASE' })).then(result => {
+      if (token !== epoch) return;
+      protection = result?.error || !result ? { state: 'error', detail: result?.error || 'No background worker response.' } : { state: enable ? 'active' : 'inactive', detail: enable ? 'Automatic discarding disabled for this session. Browser heartbeat enabled.' : 'Original tab discard setting restored.' };
+    }).catch(() => { if (token === epoch) protection = { state: 'error', detail: 'Background protection unavailable. Reload the extension and tab.' }; });
+  }
   function stop(message = 'Stopped by you.') {
     running = false; observedBusy = false; due = 0; submission = null; epoch++;
     state('stopped', message);
+    updateProtection(false);
   }
   function snapshot() {
     const el = editor(), send = sendButton();
     return { running, phase, detail, sends, limit: options.limit, delay: options.delay, due, lastSend,
-      hidden: document.hidden, updatedAt: Date.now(), controls: { editor: Boolean(el), editable: Boolean(editable(el)), send: Boolean(send), sendEnabled: Boolean(send && !send.disabled && send.getAttribute('aria-disabled') !== 'true'), busy: busy(), draft: Boolean(el && text(el).trim()), dialog: Boolean(dialog()) }, events };
+      protection, hidden: document.hidden, updatedAt: Date.now(), controls: { editor: Boolean(el), editable: Boolean(editable(el)), send: Boolean(send), sendEnabled: Boolean(send && !send.disabled && send.getAttribute('aria-disabled') !== 'true'), busy: busy(), draft: Boolean(el && text(el).trim()), dialog: Boolean(dialog()) }, events };
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
+    if (message?.type === 'AUTOPILOT_WAKE') { runTick().then(() => reply(snapshot())); return true; }
     if (message?.type === 'AUTOPILOT_STATUS') reply(snapshot());
     if (message?.type === 'AUTOPILOT_STOP') { stop(); reply(snapshot()); }
     if (message?.type === 'AUTOPILOT_START') {
@@ -37,7 +48,7 @@
       if (!Number.isInteger(delay) || delay < 3 || delay > 300 || !Number.isInteger(limit) || limit < 1 || limit > 100) { reply({ error: 'Invalid settings.' }); return; }
       if (running) { reply(snapshot()); return; }
       options = { delay, limit }; epoch++; sends = 0; lastSend = null; submission = null;
-      route = location.href; running = true; observedBusy = busy(); due = observedBusy ? 0 : Date.now() + delay * 1000;
+      route = location.href; running = true; updateProtection(true); observedBusy = busy(); due = observedBusy ? 0 : Date.now() + delay * 1000;
       state(observedBusy ? 'generating' : 'countdown', observedBusy ? 'Response in progress. Waiting for it to finish.' : 'Start requested. First continue is scheduled.');
       reply(snapshot());
     }
@@ -78,7 +89,8 @@
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, 'continue');
         el.dispatchEvent(new Event('input', { bubbles: true }));
       } else {
-        el.focus();
+        // DOM focus stays within this document; never activate a tab/window.
+        el.focus({ preventScroll: true });
         if (!document.execCommand('insertText', false, 'continue')) { stop('Composer rejected text insertion. Manual input is required.'); return; }
       }
     } finally { inserting = false; }
@@ -94,10 +106,18 @@
     send.click();
   }
   let ticking = false;
-  setInterval(async () => {
+  async function runTick() {
     if (ticking) return;
     ticking = true;
     try { await tick(); } catch { stop('Automation encountered a page error. Reload the tab and try again.'); }
     finally { ticking = false; }
-  }, 500);
+  }
+  setInterval(runTick, 500);
+  // DOM changes continue to arrive in background tabs even when interval
+  // callbacks are delayed. Do not use animation-frame scheduling here.
+  new MutationObserver(() => {
+    if (!running) return;
+    if (!submission && busy()) observedBusy = true;
+    runTick();
+  }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'aria-disabled', 'aria-label', 'data-testid', 'hidden', 'style', 'class'] });
 })();

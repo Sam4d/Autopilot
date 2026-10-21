@@ -10,17 +10,22 @@ test('dashboard and popup integrate with content script via simulated extension 
   const conversation = await context.newPage();
   await conversation.route('https://chatgpt.com/**', route => route.fulfill({ contentType: 'text/html', body: '<html><title>Test conversation</title><body><textarea id="prompt-textarea"></textarea><button data-testid="send-button">Send</button><script>window.sent=[];document.querySelector("button").onclick=()=>{sent.push(document.querySelector("textarea").value);document.querySelector("textarea").value="";};</script></body></html>' }));
   await conversation.goto('https://chatgpt.com/c/integration');
-  await conversation.evaluate(() => { window.chrome = { runtime: { id: 'test', onMessage: { addListener: fn => window.receive = fn } } }; });
+  await conversation.evaluate(() => { window.chrome = { runtime: { id: 'test', sendMessage: async message => ({ protected: message.type === 'AUTOPILOT_PROTECT' }), onMessage: { addListener: fn => window.receive = fn } } }; });
   await conversation.addScriptTag({ path: path.resolve('extension/content.js') });
-  const errors = [], created = [];
+  const errors = [], created = [], destinations = [];
+  let preferences = {}, activeId = 1;
+  const otherTab = await context.newPage(); await otherTab.setContent('<textarea>other conversation draft</textarea>');
   async function ui(name) {
     const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-    await page.exposeFunction('sendToConversation', (id, message) => conversation.evaluate(message => new Promise(resolve => receive(message, { id: 'test' }, resolve)), message));
+    await page.exposeFunction('sendToConversation', (id, message) => { destinations.push(id); assert.equal(id, 1); return conversation.evaluate(message => new Promise(resolve => receive(message, { id: 'test' }, resolve)), message); });
+    await page.exposeFunction('getPreferences', defaults => ({ ...defaults, ...preferences }));
+    await page.exposeFunction('setPreferences', data => { Object.assign(preferences, data); });
+    await page.exposeFunction('listTabs', query => { const tabs = [{ id: 1, windowId: 10, title: 'Test conversation' }, { id: 2, windowId: 20, title: 'Other conversation' }]; return query.active ? tabs.filter(tab => tab.id === activeId) : tabs; });
     await page.exposeFunction('createTab', data => created.push(data));
     await page.addInitScript(() => {
-      window.chrome = { storage: { local: { get: async defaults => defaults, set: async () => {} } },
+      window.chrome = { storage: { local: { get: defaults => getPreferences(defaults), set: data => setPreferences(data) } },
         runtime: { getURL: file => `chrome-extension://test/${file}` },
-        tabs: { query: async () => [{ id: 1, active: true, title: 'Test conversation' }], sendMessage: (id, message) => sendToConversation(id, message), create: data => createTab(data) } };
+        tabs: { query: query => listTabs(query), sendMessage: (id, message) => sendToConversation(id, message), create: data => createTab(data) } };
     });
     await page.route('https://autopilot.test/**', async route => {
       const file = new URL(route.request().url()).pathname.slice(1);
@@ -39,8 +44,12 @@ test('dashboard and popup integrate with content script via simulated extension 
   await dashboard.getByRole('button', { name: '■ Stop', exact: true }).click();
   await dashboard.waitForFunction(() => document.querySelector('#detail').textContent.includes('Stopped by you'));
   assert.match(await dashboard.locator('#detail').innerText(), /Stopped by you/);
+  activeId = 2;
   const popup = await ui('popup.html');
   await popup.getByRole('heading', { name: 'Stopped', exact: true }).waitFor();
+  assert.equal(await popup.locator('#tab').inputValue(), '1');
+  assert.ok(destinations.every(id => id === 1));
+  assert.equal(await otherTab.locator('textarea').inputValue(), 'other conversation draft');
   await popup.getByRole('button', { name: 'Open full status page' }).click();
   await popup.waitForTimeout(100); assert.match(created[0].url, /dashboard.html/);
   await dashboard.setViewportSize({ width: 1100, height: 1100 });

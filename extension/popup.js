@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
-const defaults = { delay: 5, limit: 10 };
+const defaults = { delay: 5, limit: 10, lastTargetTabId: null };
+let savedTarget = Number(new URLSearchParams(location.search).get('tab')) || null;
 let selected = null, requesting = false, viewEpoch = 0;
 if (location.pathname.endsWith('/popup.html')) document.body.classList.add('popup');
 else $('dashboard').hidden = true;
@@ -29,7 +30,8 @@ function render(data) {
     [data.controls.send, 'Send control detected', 'Send control not found (may appear after typing)'],
     [!data.controls.draft, 'No existing draft', 'Draft present; it will not be overwritten'],
     [!data.controls.dialog, 'No visible dialog', 'Dialog requires your attention'],
-    [!data.hidden, 'Conversation tab is visible', 'Background timers may be delayed']
+    [data.protection?.state === 'active', 'Background protection active · no tab/window activation', data.protection?.detail || 'Background protection unavailable'],
+    [!data.hidden, 'Conversation tab is visible', 'Running in background · heartbeat supports delayed timers']
   ];
   $('checks').replaceChildren(...labels.map(([ok, yes, no]) => { const li = document.createElement('li'); li.textContent = `${ok ? '✓' : '•'} ${ok ? yes : no}`; return li; }));
   $('history').replaceChildren(...data.events.map(event => { const li = document.createElement('li'); li.textContent = `${new Date(event.time).toLocaleTimeString()} · ${event.message}`; return li; }));
@@ -46,8 +48,8 @@ async function refresh() {
   const tabs = await chrome.tabs.query({ url: ['https://chatgpt.com/*', 'https://chat.openai.com/*'] });
   const previous = selected;
   const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  $('tab').replaceChildren(...tabs.map(tab => { const option = document.createElement('option'); option.value = tab.id; option.textContent = tab.title || `Conversation ${tab.id}`; return option; }));
-  selected = tabs.find(tab => tab.id === previous)?.id ?? tabs.find(tab => tab.id === active?.id)?.id ?? tabs[0]?.id ?? null;
+  $('tab').replaceChildren(...tabs.map(tab => { const option = document.createElement('option'); option.value = tab.id; option.textContent = `${tab.title || "Conversation"} · Window ${tab.windowId ?? "?"} / Tab ${tab.id}`; return option; }));
+  selected = tabs.find(tab => tab.id === previous)?.id ?? tabs.find(tab => tab.id === savedTarget)?.id ?? tabs.find(tab => tab.id === active?.id)?.id ?? tabs[0]?.id ?? null;
   if (selected !== null) $('tab').value = String(selected);
   await poll();
 }
@@ -57,10 +59,10 @@ $('start').addEventListener('click', async () => {
   const options = { delay: Number($('delay').value), limit: Number($('limit').value) };
   if (!Number.isInteger(options.delay) || options.delay < 3 || options.delay > 300 || !Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100) { notice('Use a delay of 3–300 seconds and a limit of 1–100.'); return; }
   const target = selected; viewEpoch++;
-  try { await chrome.storage.local.set(options); const data = await chrome.tabs.sendMessage(target, { type: 'AUTOPILOT_START', options }); if (selected !== target) return; render(data); notice('Session started. Further messages can consume usage and continue agent actions.'); }
+  try { await chrome.storage.local.set({ ...options, lastTargetTabId: target }); savedTarget = target; const data = await chrome.tabs.sendMessage(target, { type: 'AUTOPILOT_START', options }); if (selected !== target) return; render(data); notice('Session started. Further messages can consume usage and continue agent actions.'); }
   catch (error) { notice(error.message); }
 });
 $('stop').addEventListener('click', async () => { const target = selected; viewEpoch++; try { const data = await command('AUTOPILOT_STOP'); if (selected !== target) return; render(data); notice('Stopped. Already submitted messages and running responses are not cancelled.'); } catch (error) { notice(error.message); } });
-$('dashboard').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') }));
-chrome.storage.local.get(defaults).then(options => { $('delay').value = options.delay; $('limit').value = options.limit; return refresh(); }).catch(error => notice(error.message));
+$('dashboard').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard.html${selected === null ? '' : `?tab=${selected}`}`) }));
+chrome.storage.local.get(defaults).then(options => { savedTarget ??= options.lastTargetTabId; $('delay').value = options.delay; $('limit').value = options.limit; return refresh(); }).catch(error => notice(error.message));
 setInterval(poll, 1000);

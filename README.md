@@ -25,6 +25,21 @@ Press **Start** to send `continue` in a selected ChatGPT conversation, then auto
 
 Starting another tab does not stop the first: each tab has its own session and limit. Check the selected tab before pressing Stop. Keep one session active if you want a predictable overall cap.
 
+## Use other tabs and windows
+
+After Start, you can work in any other tab or Edge window, and close the popup/status page. The session stays on the original **tab ID**, even if that tab moves to another window. The extension never activates that tab or focuses its window; its editing is confined to that page. Typing elsewhere does not pause it. The tab picker shows window/tab IDs, remembers your last started target, and reopening the popup from another window keeps that target selected if it still exists.
+
+For background reliability, version 1.2 adds:
+
+- Page-change observation alongside the normal page timer, so response-control changes can be detected without waiting for a throttled interval.
+- A browser service-worker heartbeat every 30 seconds while sessions are registered. It checks the original tab IDs and provides a fallback wake-up; alarms can still be delayed.
+- Temporary `autoDiscardable: false` on each running tab. The prior setting is restored on Stop, session completion, navigation, or loss of the content script, with retry metadata retained if restoration fails.
+- A **Background protection active** compatibility check. If protection is unavailable, reload the extension and conversation tab before relying on background operation.
+
+**Edge setup:** open `edge://settings/system` and find the sleeping-tabs / “Never put these sites to sleep” settings (wording varies by Edge version). Add `chatgpt.com`, and `chat.openai.com` if you use it, as exceptions. Discard protection reduces automatic memory eviction; it is not a guarantee against Edge sleeping/freezing or administrator policies. The extension does not silently change global power settings.
+
+Keep Edge running, the target tab open, your computer awake, and your account connected. This does not run while the browser is closed or the computer sleeps. Background countdowns are estimates. After updating, reload the extension and conversation tab; if Edge requests the new alarms permission, allow it to enable the heartbeat.
+
 ## Status and troubleshooting
 
 | Status | Meaning / next step |
@@ -37,9 +52,9 @@ Starting another tab does not stop the first: each tab has its own session and l
 | Needs attention | Supported editable composer is missing. Open the conversation, not a task overview. Stop if this view is unsupported. |
 | Not connected | Reload the conversation after installing/updating and click Refresh. Check extension site access permissions. |
 
-Typing pauses the session. Existing drafts and visible dialogs stop it without overwriting drafts or clicking approval controls. Unavailable Send controls and unconfirmed sends stop the session with a specific reason. If text remains, review it before restarting. The activity history contains only status messages, never your conversation text.
+Typing in the target tab pauses its session. Typing in another tab or window does not. Existing drafts and visible dialogs stop it without overwriting drafts or clicking approval controls. Unavailable Send controls and unconfirmed sends stop the session with a specific reason. If text remains, review it before restarting. The activity history contains only status messages, never your conversation text.
 
-Background tabs can throttle timers, and sleeping/discarded tabs cannot run normally. A background warning appears in the dashboard; countdowns are estimates, not timing guarantees. Keep the conversation visible for the best reliability. The extension does not change your browser's power settings.
+The dashboard identifies background operation and reports protection status. Sleeping/discarded tabs cannot run normally; follow the Edge exceptions above. No timing guarantee applies while a page is throttled, frozen, or disconnected.
 
 ## Compatibility and boundaries
 
